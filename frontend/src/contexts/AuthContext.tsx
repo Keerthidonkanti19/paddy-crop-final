@@ -1,3 +1,4 @@
+
 import {
   createContext,
   useCallback,
@@ -6,7 +7,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { loginRequest, setAuthToken, type TokenResponse } from "../api/client";
+
+import {
+  loginRequest,
+  setAuthToken,
+  type TokenResponse,
+} from "../api/client";
 
 const STORAGE_TOKEN = "paddy_access_token";
 const STORAGE_USER = "paddy_user";
@@ -28,40 +34,81 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function readStored(): { token: string | null; user: AuthUser | null } {
+function readStored(): {
+  token: string | null;
+  user: AuthUser | null;
+} {
   try {
     const token = localStorage.getItem(STORAGE_TOKEN);
     const raw = localStorage.getItem(STORAGE_USER);
-    if (!token || !raw) return { token: null, user: null };
+
+    if (!token || !raw) {
+      localStorage.removeItem("lastPrediction");
+      return { token: null, user: null };
+    }
+
     const user = JSON.parse(raw) as AuthUser;
+
     setAuthToken(token);
+
     return { token, user };
   } catch {
+    localStorage.removeItem(STORAGE_TOKEN);
+    localStorage.removeItem(STORAGE_USER);
+    localStorage.removeItem("lastPrediction");
+
+    setAuthToken(null);
+
     return { token: null, user: null };
   }
 }
 
-export function AuthProvider({ children }: { children: ReactNode }) {
+export function AuthProvider({
+  children,
+}: {
+  children: ReactNode;
+}) {
   const [{ token, user }, setState] = useState(readStored);
 
-  const persist = useCallback((t: TokenResponse | null) => {
-    if (!t) {
-      localStorage.removeItem(STORAGE_TOKEN);
-      localStorage.removeItem(STORAGE_USER);
-      setAuthToken(null);
-      setState({ token: null, user: null });
-      return;
-    }
-    const u: AuthUser = {
-      userId: t.user_id,
-      username: t.username,
-      mobile_number: t.mobile_number,
-    };
-    localStorage.setItem(STORAGE_TOKEN, t.access_token);
-    localStorage.setItem(STORAGE_USER, JSON.stringify(u));
-    setAuthToken(t.access_token);
-    setState({ token: t.access_token, user: u });
-  }, []);
+  const persist = useCallback(
+    (t: TokenResponse | null) => {
+      // Remove any prediction saved by the older application version.
+      localStorage.removeItem("lastPrediction");
+
+      if (!t) {
+        // Logout
+        localStorage.removeItem(STORAGE_TOKEN);
+        localStorage.removeItem(STORAGE_USER);
+
+        setAuthToken(null);
+
+        setState({
+          token: null,
+          user: null,
+        });
+
+        return;
+      }
+
+      // New authenticated session
+      const u: AuthUser = {
+        userId: t.user_id,
+        username: t.username,
+        mobile_number: t.mobile_number,
+      };
+
+      localStorage.setItem(STORAGE_TOKEN, t.access_token);
+      localStorage.setItem(STORAGE_USER, JSON.stringify(u));
+
+      setAuthToken(t.access_token);
+
+      setState({
+        token: t.access_token,
+        user: u,
+      });
+    },
+    [],
+  );
 
   const setSession = useCallback(
     (t: TokenResponse) => {
@@ -94,11 +141,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [user, token, setSession, login, logout],
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth() {
   const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error("useAuth must be used within AuthProvider");
+
+  if (!ctx) {
+    throw new Error("useAuth must be used within AuthProvider");
+  }
+
   return ctx;
 }
